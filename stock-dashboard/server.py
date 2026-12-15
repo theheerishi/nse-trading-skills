@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from dashboard import analysis, data, explain, picks, sim, trades
+from dashboard import analysis, calibrate, data, explain, picks, sim, trades
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DEMO = os.environ.get("STOCK_PLANNER_DEMO") == "1"
@@ -119,10 +119,21 @@ def simulate(symbol: str, entry: float, stop: float, target: float, qty: int,
              drift: str = Query("none", pattern="^(none|historical)$")):
     ysym = data.normalise_symbol(symbol)
     candles = market(ysym)["candles"]
-    moves = analysis.day_moves(candles)
+    model = calibrate.DEFAULT_MODEL if drift == "none" else "year_drift"
+    moves = calibrate.prepare_moves(candles, model).tolist()
     key = ("sim", ysym, entry, stop, target, qty, horizon, paths, drift)
-    return clean(cached(key, lambda: sim.simulate(moves, entry, stop, target, qty, horizon=horizon,
-                                                  n_paths=paths, drift=drift)))
+    out = cached(key, lambda: sim.simulate(moves, entry, stop, target, qty, horizon=horizon,
+                                           n_paths=paths, drift="historical"))
+    return clean({**out, "model": calibrate.MODELS[model]})
+
+
+@app.get("/api/accuracy/{symbol}")
+def accuracy(symbol: str, horizon: int = Query(10, ge=3, le=30)):
+    ysym = data.normalise_symbol(symbol)
+    candles = market(ysym)["candles"]
+    if len(candles) < 300:
+        raise HTTPException(404, "Need about 14 months of prices to test the model on this stock.")
+    return clean(cached(("acc", ysym, horizon), lambda: calibrate.report(candles, horizon=horizon), ttl=6 * 3600))
 
 
 # ---- live mode: today's price + simulation from the current price ----
@@ -137,7 +148,7 @@ def market_status():
 
 @app.get("/api/live/{symbol}")
 def live(symbol: str, budget: float = Query(2000.0, gt=0, le=1e8), horizon: int = Query(10, ge=1, le=60),
-         paths: int = Query(200_000, ge=1000, le=1_000_000)):
+         paths: int = Query(1_000_000, ge=1000, le=2_000_000)):
     try:
         ysym = data.normalise_symbol(symbol)
     except ValueError as e:
@@ -164,9 +175,9 @@ def live(symbol: str, budget: float = Query(2000.0, gt=0, le=1e8), horizon: int 
     qty_now = int(budget // price) if price > 0 else 0
     now_sim = None
     if qty_now and plan["stop"] < price < plan["target"]:
-        moves = analysis.day_moves(candles)
+        moves = calibrate.prepare_moves(candles, calibrate.DEFAULT_MODEL).tolist()
         now_sim = sim.simulate(moves, price, plan["stop"], plan["target"], qty_now, horizon=horizon,
-                               n_paths=paths, drift="none", seed=int(time.time()) % 100000)
+                               n_paths=paths, drift="historical", seed=int(time.time()) % 100000)
         now_sim.pop("cone", None)
         now_sim.pop("hist", None)
     return clean({"symbol": ysym, "price": price, "intraday": intra, "market": market_status(),

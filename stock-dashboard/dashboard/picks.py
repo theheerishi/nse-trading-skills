@@ -14,7 +14,11 @@ import urllib.request
 from .analysis import build_plan, charges, indicator_snapshot
 from .explain import verdict
 
-NIFTY500_URL = "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"
+NIFTY500_URLS = [
+    "https://niftyindices.com/IndexConstituent/ind_nifty500list.csv",
+    "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
+    "https://archives.nseindia.com/content/indices/ind_nifty500list.csv",
+]
 
 # Fallback universe (large, liquid NSE names) used when the Nifty 500 list can't be fetched.
 FALLBACK_UNIVERSE = """
@@ -26,15 +30,15 @@ DIVISLAB SBILIFE HDFCLIFE BPCL SHRIRAMFIN TRENT BEL HAL BANKBARODA PNB CANBK UNI
 BANKINDIA IDFCFIRSTB FEDERALBNK AUBANK BANDHANBNK YESBANK IOB INDIANB IRFC RVNL IRCTC NHPC
 SJVN NMDC SAIL GAIL IOC HINDPETRO OIL PETRONET TATAPOWER ADANIPOWER JSWENERGY TORNTPOWER
 NLCINDIA RECLTD PFC IREDA HUDCO BHEL BEML COCHINSHIP MAZDOCK BDL SIEMENS ABB CGPOWER
-HAVELLS POLYCAB KEI DIXON VOLTAS BLUESTARCO CROMPTON TATAMOTORS ASHOKLEY TVSMOTOR BAJAJ-AUTO
-BOSCHLTD MOTHERSON BHARATFORG EXIDEIND AMARAJABAT MRF APOLLOTYRE BALKRISIND CEATLTD
+HAVELLS POLYCAB KEI DIXON VOLTAS BLUESTARCO CROMPTON TMPV ASHOKLEY TVSMOTOR BAJAJ-AUTO
+BOSCHLTD MOTHERSON BHARATFORG EXIDEIND ARE&M MRF APOLLOTYRE BALKRISIND CEATLTD
 DLF GODREJPROP OBEROIRLTY PRESTIGE LODHA PHOENIXLTD AMBUJACEM ACC SHREECEM DALBHARAT
 JKCEMENT RAMCOCEM PIDILITIND BERGEPAINT KANSAINER DABUR MARICO GODREJCP COLPAL EMAMILTD
-UBL MCDOWELL-N RADICO VBL JUBLFOOD DMART NYKAA ZOMATO PAYTM POLICYBZR DELHIVERY
+UBL UNITDSPR RADICO VBL JUBLFOOD DMART NYKAA ETERNAL PAYTM POLICYBZR DELHIVERY
 LUPIN AUROPHARMA BIOCON ZYDUSLIFE TORNTPHARM ALKEM GLENMARK IPCALAB LAURUSLABS GRANULES
-MAXHEALTH FORTIS LALPATHLAB METROPOLIS LTIM MPHASIS PERSISTENT COFORGE LTTS KPITTECH
+MAXHEALTH FORTIS LALPATHLAB METROPOLIS MPHASIS PERSISTENT COFORGE LTTS KPITTECH
 TATAELXSI OFSS TATACOMM IDEA INDUSTOWER HFCL TATACHEM UPL PIIND COROMANDEL CHAMBLFERT
-DEEPAKNTR SRF AARTIIND NAVINFLUOR ATUL GUJGASLTD IGL MGL CONCOR BHARATFORG CUMMINSIND
+DEEPAKNTR SRF AARTIIND NAVINFLUOR ATUL IGL MGL CONCOR BHARATFORG CUMMINSIND
 THERMAX ESCORTS ASTRAL SUPREMEIND APLAPOLLO JINDALSTEL JSL NATIONALUM HINDZINC VEDL
 HINDCOPPER MOIL LICHSGFIN MUTHOOTFIN MANAPPURAM CHOLAFIN M&MFIN BAJAJHLDNG SUNDARMFIN
 POONAWALLA ABCAPITAL LICI GICRE NIACL ICICIPRULI ICICIGI SBICARD HDFCAMC NAUKRI INDHOTEL
@@ -45,15 +49,17 @@ PAGEIND RAYMOND ABFRL TRIDENT WELSPUNLIV KAJARIACER CENTURYPLY GRAPHITE HEG
 
 def nse_universe(timeout: float = 8.0):
     """Nifty 500 symbols from NSE's public CSV; falls back to the built-in list."""
-    try:
-        req = urllib.request.Request(NIFTY500_URL, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            text = r.read().decode("utf-8", "replace")
-        syms = [row["Symbol"].strip() for row in csv.DictReader(io.StringIO(text)) if row.get("Symbol")]
-        if len(syms) > 100:
-            return syms, "Nifty 500 (NSE list)"
-    except Exception:
-        pass
+    for url in NIFTY500_URLS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+                                                       "Accept": "text/csv,*/*"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                text = r.read().decode("utf-8-sig", "replace")
+            syms = [row["Symbol"].strip() for row in csv.DictReader(io.StringIO(text)) if row.get("Symbol")]
+            if len(syms) > 100:
+                return syms, f"Nifty 500 ({len(syms)} stocks, NSE list)"
+        except Exception:
+            continue
     seen, out = set(), []
     for s in FALLBACK_UNIVERSE:
         if s not in seen:
@@ -152,6 +158,8 @@ def evaluate(symbol, candles, budget=2000.0):
     score = edge + 3.0 * v["score"] - max(0.0, dist - 2.0) * 2.0
     if v["label"].startswith("Avoid"):
         score -= 50
+    if plan["qty"] <= 0:
+        score -= 100  # can't buy even one share with this budget
     return {
         "symbol": symbol, "price": round(price, 2), "verdict": v["label"], "tone": v["tone"],
         "signals": v["score"], "signals_of": v["out_of"], "reasons": v["good"], "warnings": v["bad"],
@@ -165,6 +173,7 @@ def evaluate(symbol, candles, budget=2000.0):
         "score": round(score, 2),
         "spark": [round(c["close"], 2) for c in candles[-90:]],
         "equity": [round(sum(x["pnl"] for x in bt["trades"][:i + 1]), 2) for i in range(n)],
+        "is_near": (n >= 4 and (bt["avg_pnl"] or 0) > 0 and plan["qty"] > 0 and dist <= 8.0),
         "is_pick": (n >= 4 and (bt["avg_pnl"] or 0) > 0 and (bt["profit_factor"] or 0) >= 1.2
                     and not v["label"].startswith("Avoid") and plan["qty"] > 0 and dist <= 5.0),
     }
@@ -173,3 +182,9 @@ def evaluate(symbol, candles, budget=2000.0):
 def rank(results, top=10):
     picks = sorted((r for r in results if r["is_pick"]), key=lambda r: r["score"], reverse=True)
     return picks[:top]
+
+
+def near_misses(results, top=6):
+    """Stocks where the rule has made money but today's setup isn't ready yet."""
+    rows = sorted((r for r in results if r.get("is_near") and not r["is_pick"]), key=lambda r: r["score"], reverse=True)
+    return rows[:top]

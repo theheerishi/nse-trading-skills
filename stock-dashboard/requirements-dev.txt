@@ -1,0 +1,2 @@
+-r requirements.txt
+httpx2  # FastAPI's TestClient needs it (older Starlette versions use httpx)

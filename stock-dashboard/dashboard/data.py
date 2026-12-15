@@ -158,6 +158,14 @@ def _google_news(query: str, count: int = 10):
 _SUFFIXES = {"ltd", "limited", "inc", "plc"}
 
 
+_SHARED_FIRST_WORDS = {
+    "tata", "adani", "bajaj", "hdfc", "icici", "aditya", "godrej", "jindal", "bharat", "indian", "india",
+    "state", "union", "central", "national", "hindustan", "punjab", "bank", "power", "gujarat", "mahindra",
+    "larsen", "reliance", "birla", "shriram", "muthoot", "oil", "coal", "steel", "life", "general", "new",
+    "great", "jsw", "sun", "max", "home", "first", "the", "united", "global", "asian", "eastern", "southern",
+}
+
+
 def news_keywords(yahoo_symbol: str, company: str):
     """Phrases a headline must contain to count as news about this stock:
     the NSE symbol, the company name without "Ltd", and for long names its
@@ -168,6 +176,10 @@ def news_keywords(yahoo_symbol: str, company: str):
         keys.add(" ".join(words))
     if len(words) >= 3:
         keys.add(" ".join(words[:2]))
+    # A distinctive first word on its own ("kotak"), but not group or generic names
+    # that many companies share ("tata", "bank", "indian").
+    if len(words) >= 2 and len(words[0]) >= 4 and words[0] not in _SHARED_FIRST_WORDS:
+        keys.add(words[0])
     return keys
 
 

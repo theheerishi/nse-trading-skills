@@ -7,16 +7,16 @@ import { Badge, Card, Empty, Meter, Spark } from '../components/ui'
 
 const TONE: Record<string, string> = { green: 'green', orange: 'orange', red: 'red' }
 
-function PickCard({ p, rank }: { p: Any; rank: number }) {
+function PickCard({ p, rank, near = false }: { p: Any; rank: number; near?: boolean }) {
   const nav = useNavigate()
   return (
     <button onClick={() => nav(`/stock/${p.symbol}`)} className="card text-left p-4 hover:border-dim transition group fade-in">
       <div className="flex items-start justify-between">
         <div>
-          <div className="flex items-center gap-2"><span className="num text-[11px] font-bold text-dim">#{rank}</span><span className="text-[17px] font-bold tracking-tight">{p.symbol}</span></div>
+          <div className="flex items-center gap-2">{!near && <span className="num text-[11px] font-bold text-dim">#{rank}</span>}<span className="text-[17px] font-bold tracking-tight">{p.symbol}</span></div>
           <div className="num text-[13px] text-mute">{rs(p.price)} <span className={tone(p.ret_1m)}>{pct(p.ret_1m)} 1M</span></div>
         </div>
-        <Badge tone={TONE[p.tone]}>{p.verdict}</Badge>
+        <Badge tone={near ? 'gray' : TONE[p.tone]}>{near ? `${p.dist_to_entry_pct > 0 ? p.dist_to_entry_pct.toFixed(1) + '% above buy zone' : p.verdict}` : p.verdict}</Badge>
       </div>
       <div className="mt-2"><Spark data={p.spark} w={260} h={44} /></div>
       <div className="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -104,7 +104,16 @@ export default function PicksPage({ budget }: { budget: number }) {
               {res.picks.map((p: Any, i: number) => <PickCard key={p.symbol} p={p} rank={i + 1} />)}
             </div>
           ) : (
-            <Card><Empty icon={<ShieldAlert size={28} />} title="Nothing passes every filter today">That's the system protecting you: no stock has both a nearby setup and a profitable track record with this rule right now. The table below shows the closest ones. Try again after a few sessions.</Empty></Card>
+            <Card><Empty icon={<ShieldAlert size={28} />} title="Nothing passes every filter today">That's the system protecting you: no stock has both a ready setup and a profitable track record with this rule right now. Below are the ones to watch. Scan again after a few sessions.</Empty></Card>
+          )}
+          {!!res.near?.length && (
+            <div>
+              <h2 className="mb-1 text-[15px] font-semibold">Watchlist: worked before, not ready today</h2>
+              <p className="mb-3 text-[12.5px] text-mute">The rule made money on these over the past year, but today's setup misses a filter (still in a downtrend, the buy zone is too far away, or the reward is too small after charges). Open one to see which.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 opacity-90">
+                {res.near.map((p: Any, i: number) => <PickCard key={p.symbol} p={p} rank={i + 1} near />)}
+              </div>
+            </div>
           )}
           <div className="flex gap-2 rounded-xl bg-warn/[.07] p-3.5 text-[12.5px] text-ink/80 ring-1 ring-warn/25">
             <Info size={16} className="text-warn shrink-0 mt-0.5" />

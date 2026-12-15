@@ -102,6 +102,7 @@ Brokerage 0.1% per order, at least ₹5 and at most ₹20; STT 0.1% on buy and s
 ## Tests
 
 ```bash
+pip install -r requirements-dev.txt   # once, for the API tests
 python -m unittest discover -s tests -v
 ```
 

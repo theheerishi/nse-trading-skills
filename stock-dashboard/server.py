@@ -153,6 +153,7 @@ def _run_scan(budget: float, limit: int | None):
                 _scan["done"] += 1
         out = {"when": now_ist(), "ts": time.time(), "budget": budget, "universe": label,
                "scanned": len(results), "picks": picks.rank(results, top=15),
+               "near": picks.near_misses(results),
                "all": sorted(results, key=lambda r: r["score"], reverse=True)}
         SCAN_FILE.parent.mkdir(parents=True, exist_ok=True)
         SCAN_FILE.write_text(json.dumps(clean(out)))

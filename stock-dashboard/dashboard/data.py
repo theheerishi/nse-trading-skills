@@ -155,11 +155,35 @@ def _google_news(query: str, count: int = 10):
     return out
 
 
+_SUFFIXES = {"ltd", "limited", "inc", "plc"}
+
+
+def news_keywords(yahoo_symbol: str, company: str):
+    """Phrases a headline must contain to count as news about this stock:
+    the NSE symbol, the company name without "Ltd", and for long names its
+    first two words ("Kotak Mahindra" for Kotak Mahindra Bank)."""
+    words = [w for w in re.findall(r"[a-z0-9&]+", (company or "").lower()) if w not in _SUFFIXES]
+    keys = {yahoo_symbol.split(".")[0].lower()}
+    if words:
+        keys.add(" ".join(words))
+    if len(words) >= 3:
+        keys.add(" ".join(words[:2]))
+    return keys
+
+
+def is_about(title: str, keys) -> bool:
+    t = " " + re.sub(r"[^a-z0-9& ]+", " ", (title or "").lower()) + " "
+    return any(f" {k} " in t for k in keys)
+
+
 def fetch_news(yahoo_symbol: str, company: str, count: int = 12):
     seen, merged = set(), []
+    keys = news_keywords(yahoo_symbol, company)
     for n in _yahoo_news(yahoo_symbol) + _google_news(f'"{company}" share OR stock', count):
         key = (n.get("title") or "").lower()[:80]
         if not n.get("title") or key in seen or not str(n.get("url", "")).startswith("http"):
+            continue
+        if not is_about(n["title"], keys):
             continue
         seen.add(key)
         merged.append(n)

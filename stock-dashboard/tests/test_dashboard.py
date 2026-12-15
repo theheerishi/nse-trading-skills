@@ -74,6 +74,21 @@ class Symbols(unittest.TestCase):
             data.normalise_symbol("bad symbol!")
 
 
+class News(unittest.TestCase):
+    def test_keeps_only_headlines_about_the_company(self):
+        keys = data.news_keywords("KOTAKBANK.NS", "Kotak Mahindra Bank Limited")
+        self.assertTrue(data.is_about("Kotak Mahindra Bank names new CEO", keys))
+        self.assertTrue(data.is_about("KOTAKBANK shares slip 2%", keys))
+        self.assertFalse(data.is_about("European stock indexes rise", keys))
+        keys = data.news_keywords("BANKINDIA.NS", "Bank of India")
+        self.assertTrue(data.is_about("Bank of India approves Rs 5,000 crore bond raise", keys))
+        self.assertFalse(data.is_about("Supreme Engineering earnings call", keys))
+        self.assertFalse(data.is_about("HDFC Bank results beat estimates", keys))
+        keys = data.news_keywords("BEL.NS", "Bharat Electronics Limited")
+        self.assertTrue(data.is_about("Bharat Electronics bags Rs 755 crore orders", keys))
+        self.assertTrue(data.is_about("BEL shares rise on defence orders", keys))
+
+
 class Simulation(unittest.TestCase):
     def test_probabilities_add_up_and_million_runs(self):
         a = analysis.analyse(data.demo_candles(seed=5))

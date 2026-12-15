@@ -32,6 +32,7 @@ function PickCard({ p, rank, near = false }: { p: Any; rank: number; near?: bool
           <span className="num text-[12px] w-10 text-right">{Math.round(p.bt_win_rate || 0)}%</span>
         </div>
         <div className="mt-1.5 flex justify-between text-[12px]"><span className="text-mute">Avg per trade after charges</span><span className={`num font-semibold ${tone(p.bt_avg_pnl)}`}>{signedRs(p.bt_avg_pnl)}</span></div>
+        {p.sim_grade && <div className="mt-1 flex justify-between text-[12px]"><span className="text-mute">Simulation accuracy here</span><span className={`num font-semibold ${p.sim_grade.grade === 'A' || p.sim_grade.grade === 'B' ? 'text-up' : p.sim_grade.grade === 'C' ? 'text-warn' : 'text-down'}`}>{p.sim_grade.grade === '?' ? 'too new to test' : `${p.sim_grade.grade} (${Math.round(p.sim_grade.accuracy)})`}</span></div>}
         <div className="mt-1 flex justify-between text-[12px]"><span className="text-mute">This trade: win / lose</span><span className="num"><span className="text-up">{signedRs(p.reward_rs)}</span> / <span className="text-down">{signedRs(-p.risk_rs)}</span></span></div>
       </div>
     </button>

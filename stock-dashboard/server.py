@@ -214,6 +214,15 @@ def _run_scan(budget: float, limit: int | None, custom: list | None = None, cust
                     except Exception:
                         pass
                 _scan["done"] += 1
+        by_sym = {}
+        top = picks.rank(results, top=15) + picks.near_misses(results)
+        for r in top:
+            ys = r["symbol"] + ".NS"
+            rows = _demo_candles(ys) if DEMO else data.fetch_candles(ys)
+            by_sym[r["symbol"]] = calibrate.quick_grade(rows)
+        for r in results:
+            if r["symbol"] in by_sym:
+                r["sim_grade"] = by_sym[r["symbol"]]
         out = {"when": now_ist(), "ts": time.time(), "budget": budget, "universe": label,
                "scanned": len(results), "picks": picks.rank(results, top=15),
                "near": picks.near_misses(results),

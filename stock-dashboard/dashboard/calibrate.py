@@ -164,6 +164,17 @@ def report(candles, horizon=10, step=3, n_paths=10_000):
             "default": default, "best": best, "models": scores, "history": recent}
 
 
+def quick_grade(candles, n_paths=4000):
+    """Accuracy of the default model only, for ranking picks quickly."""
+    if len(candles) < 300:
+        return {"grade": "?", "accuracy": None, "tests": 0, "note": "Too little history to test"}
+    rows = walk_forward(candles, n_paths=n_paths, models=[DEFAULT_MODEL])
+    if len(rows) < 20:
+        return {"grade": "?", "accuracy": None, "tests": len(rows), "note": "Too little history to test"}
+    sc = score(rows, DEFAULT_MODEL)
+    return {"grade": sc["grade"], "accuracy": sc["accuracy"], "tests": len(rows), "note": None}
+
+
 def _main(argv):
     """python -m dashboard.calibrate SYM [SYM ...]: pooled scores across stocks, to choose the default model."""
     from .data import fetch_many, normalise_symbol

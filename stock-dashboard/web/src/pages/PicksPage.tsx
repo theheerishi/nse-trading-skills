@@ -96,6 +96,13 @@ export default function PicksPage({ budget }: { budget: number }) {
 
       {res && (
         <>
+          {Math.round(res.budget) !== Math.round(budget) && (
+            <div className="flex items-center gap-3 rounded-xl bg-brand/[.08] p-3.5 text-[13px] ring-1 ring-brand/30">
+              <Info size={16} className="text-brand shrink-0" />
+              <span>This scan used a <b>{rs(res.budget, 0)}</b> budget, but yours is now <b>{rs(budget, 0)}</b>. Charges weigh more on smaller trades, so the picks can change.</span>
+              <button onClick={scan} disabled={st?.running} className="ml-auto shrink-0 rounded-lg bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50">Scan with {rs(budget, 0)}</button>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[12.5px] text-mute">
             <span>Last scan: <b className="text-ink">{res.when}</b></span><span>{res.universe}</span><span>{res.scanned} analysed</span><span>Budget {rs(res.budget, 0)}</span>
           </div>

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
-import urllib.request
+import requests
 
 from .analysis import build_plan, charges, indicator_snapshot
 from .explain import verdict
@@ -51,10 +51,11 @@ def nse_universe(timeout: float = 8.0):
     """Nifty 500 symbols from NSE's public CSV; falls back to the built-in list."""
     for url in NIFTY500_URLS:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131 Safari/537.36",
-                                                       "Accept": "text/csv,*/*"})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                text = r.read().decode("utf-8-sig", "replace")
+            # requests ships its own CA certificates (python.org builds on macOS often can't verify HTTPS with urllib)
+            r = requests.get(url, timeout=timeout, headers={
+                "User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131 Safari/537.36", "Accept": "text/csv,*/*"})
+            r.raise_for_status()
+            text = r.content.decode("utf-8-sig", "replace")
             syms = [row["Symbol"].strip() for row in csv.DictReader(io.StringIO(text)) if row.get("Symbol")]
             if len(syms) > 100:
                 return syms, f"Nifty 500 ({len(syms)} stocks, NSE list)"

@@ -1,6 +1,11 @@
 # NSE stock planner
 
-A dashboard for any NSE stock: a year of prices with support and resistance, a buy zone with stop-loss and target, a one-million-scenario simulation of the trade, price ranges for the next few days, indicators, fundamentals, recent news, and Groww's charges for a ₹2,000 position. It runs on your computer or on a free host.
+A beginner-friendly dashboard for any NSE stock, built to be read at a glance:
+
+- **📈 Stock**: a 🟢 Buy zone / 🟠 Wait / 🔴 Avoid verdict with a signal gauge and short reason chips; buy price, stop-loss, target and shares for your budget; a rupee "trade ladder" (loss at the stop, break-even, gain at the target after Groww charges); a chart with the buy zone and a scenario cone; odds from 1,000,000 simulated futures as a donut; momentum gauge, trend bars, company numbers and news, each with a one-line meaning.
+- **🔎 Scanner**: the same verdict for a whole list (or 50 popular stocks) in one table, plus side-by-side compare.
+- **📒 My trades**: a journal with live profit after charges and a stop-to-target meter per trade; CSV download/upload.
+- **📚 Learn**: the terms in a line each.
 
 Analysis only. It places no orders, and its odds are a model of what the stock's past volatility allows, not a forecast.
 

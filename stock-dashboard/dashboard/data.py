@@ -155,11 +155,35 @@ def _google_news(query: str, count: int = 10):
     return out
 
 
+_SUFFIXES = {"ltd", "limited", "inc", "plc"}
+
+
+def news_keywords(yahoo_symbol: str, company: str):
+    """Phrases a headline must contain to count as news about this stock:
+    the NSE symbol, the company name without "Ltd", and for long names its
+    first two words ("Kotak Mahindra" for Kotak Mahindra Bank)."""
+    words = [w for w in re.findall(r"[a-z0-9&]+", (company or "").lower()) if w not in _SUFFIXES]
+    keys = {yahoo_symbol.split(".")[0].lower()}
+    if words:
+        keys.add(" ".join(words))
+    if len(words) >= 3:
+        keys.add(" ".join(words[:2]))
+    return keys
+
+
+def is_about(title: str, keys) -> bool:
+    t = " " + re.sub(r"[^a-z0-9& ]+", " ", (title or "").lower()) + " "
+    return any(f" {k} " in t for k in keys)
+
+
 def fetch_news(yahoo_symbol: str, company: str, count: int = 12):
     seen, merged = set(), []
+    keys = news_keywords(yahoo_symbol, company)
     for n in _yahoo_news(yahoo_symbol) + _google_news(f'"{company}" share OR stock', count):
         key = (n.get("title") or "").lower()[:80]
         if not n.get("title") or key in seen or not str(n.get("url", "")).startswith("http"):
+            continue
+        if not is_about(n["title"], keys):
             continue
         seen.add(key)
         merged.append(n)
@@ -188,3 +212,48 @@ def demo_candles(seed: int = 1, n: int = 500, start: float = 150.0):
                      "low": round(l, 2), "close": round(c, 2), "volume": int(rnd.uniform(2e6, 9e6))})
         p = c
     return rows
+
+
+def _frame_to_rows(df):
+    rows = []
+    for ts, r in df.iterrows():
+        o, h, l, c = (_num(r.get(k)) for k in ("Open", "High", "Low", "Close"))
+        if None in (o, h, l, c) or c <= 0:
+            continue
+        rows.append({"date": ts.strftime("%Y-%m-%d"), "open": round(o, 2), "high": round(h, 2),
+                     "low": round(l, 2), "close": round(c, 2), "volume": int(_num(r.get("Volume")) or 0)})
+    return rows
+
+
+def fetch_many(yahoo_symbols, period: str = "2y"):
+    """Daily candles for many symbols in one Yahoo request: {symbol: rows}."""
+    import yfinance as yf
+
+    syms = list(dict.fromkeys(yahoo_symbols))
+    if not syms:
+        return {}
+    df = yf.download(syms, period=period, interval="1d", auto_adjust=False, actions=False,
+                     group_by="ticker", threads=True, progress=False)
+    out = {}
+    for s in syms:
+        try:
+            sub = df[s] if len(syms) > 1 else df
+            if hasattr(sub.columns, "levels"):  # single ticker can still come back multi-indexed
+                sub = sub.droplevel(0, axis=1) if sub.columns.nlevels > 1 else sub
+            rows = _frame_to_rows(sub.dropna(how="all"))
+        except Exception:
+            rows = []
+        out[s] = rows
+    return out
+
+
+# A starting list for the scanner: large, liquid NSE stocks across sectors.
+# Not an index's official constituent list; edit it to taste in the app.
+POPULAR = [
+    "RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN", "BHARTIARTL", "ITC", "LT", "KOTAKBANK",
+    "AXISBANK", "HINDUNILVR", "BAJFINANCE", "MARUTI", "SUNPHARMA", "TITAN", "ULTRACEMCO", "NTPC",
+    "POWERGRID", "TATASTEEL", "M&M", "ONGC", "COALINDIA", "BEL", "HAL", "WIPRO", "HCLTECH", "ADANIPORTS",
+    "BANKBARODA", "BANKINDIA", "PNB", "CANBK", "IOC", "BPCL", "GAIL", "TATAPOWER", "VEDL", "JSWSTEEL",
+    "HINDALCO", "DRREDDY", "CIPLA", "ASIANPAINT", "NESTLEIND", "TECHM", "IRFC", "RECLTD", "PFC", "NHPC",
+    "IDFCFIRSTB", "YESBANK",
+]

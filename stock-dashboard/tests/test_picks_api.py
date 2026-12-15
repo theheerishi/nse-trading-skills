@@ -74,6 +74,21 @@ class Api(unittest.TestCase):
         self.assertEqual(res["universe"], "Screener: test")
         self.assertEqual(res["scanned"], 2)
 
+    def test_terminal_endpoints(self):
+        o = self.c.get("/api/overview").json()
+        self.assertTrue(o["indices"] and o["sectors"] and o["heatmap"])
+        b = o["breadth"]
+        self.assertEqual(b["advancers"] + b["decliners"] + b["unchanged"], len(o["heatmap"]))
+        for path in ("des/BEL", "fa/BEL", "events/BEL", "peers/BEL", "news", "quotes?symbols=BEL,HAL"):
+            r = self.c.get("/api/" + path)
+            self.assertEqual(r.status_code, 200, path)
+
+    def test_sentiment(self):
+        from dashboard.terminal import sentiment
+        self.assertEqual(sentiment("BEL bags Rs 500 crore order, shares surge"), 1)
+        self.assertEqual(sentiment("Kotak shares fall after weak results"), -1)
+        self.assertEqual(sentiment("Board meeting on Friday"), 0)
+
     def test_trades_roundtrip(self):
         self.c.post("/api/trades", json={"symbol": "bel", "buy_date": "2026-12-10", "buy_price": 148, "qty": 13, "stop": 142, "target": 160})
         rows = self.c.get("/api/trades").json()

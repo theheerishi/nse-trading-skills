@@ -55,10 +55,10 @@ export default function TradesPage() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card><div className="pt-4 flex gap-3"><Wallet className="text-brand" size={20} /><Stat label="Open P&L" value={signedRs(sum(openT))} valueClass={tone(sum(openT))} sub={`${openT.length} open`} /></div></Card>
-        <Card><div className="pt-4 flex gap-3"><CheckCheck className="text-up" size={20} /><Stat label="Booked P&L" value={signedRs(sum(closed))} valueClass={tone(sum(closed))} sub={`${closed.length} closed`} /></div></Card>
-        <Card><div className="pt-4 flex gap-3"><Trophy className="text-warn" size={20} /><Stat label="Win rate" value={closed.length ? Math.round((wins / closed.length) * 100) + '%' : '–'} sub={`${wins} of ${closed.length}`} /></div></Card>
-        <Card><div className="pt-4 flex gap-3"><Receipt className="text-mute" size={20} /><Stat label="Charges paid" value={rs(fees, 0)} sub="brokerage, taxes, DP" /></div></Card>
+        <Card><div className="pt-0.5 flex gap-3"><Wallet className="text-brand" size={20} /><Stat label="Open P&L" value={signedRs(sum(openT))} valueClass={tone(sum(openT))} sub={`${openT.length} open`} /></div></Card>
+        <Card><div className="pt-0.5 flex gap-3"><CheckCheck className="text-up" size={20} /><Stat label="Booked P&L" value={signedRs(sum(closed))} valueClass={tone(sum(closed))} sub={`${closed.length} closed`} /></div></Card>
+        <Card><div className="pt-0.5 flex gap-3"><Trophy className="text-warn" size={20} /><Stat label="Win rate" value={closed.length ? Math.round((wins / closed.length) * 100) + '%' : '–'} sub={`${wins} of ${closed.length}`} /></div></Card>
+        <Card><div className="pt-0.5 flex gap-3"><Receipt className="text-mute" size={20} /><Stat label="Charges paid" value={rs(fees, 0)} sub="brokerage, taxes, DP" /></div></Card>
       </div>
 
       {open && (

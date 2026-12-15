@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AlertTriangle, NotebookPen, Radio, ExternalLink } from 'lucide-react'
 import LiveCard from '../components/LiveCard'
 import AccuracyCard from '../components/AccuracyCard'
+import { CACT, DES, FA, NewsPanel, RV } from '../components/TerminalPanels'
+import { FUNCS } from '../lib/commands'
 import { api, type Any } from '../lib/api'
 import { pct, rs, today } from '../lib/format'
 import PriceChart from '../components/PriceChart'
@@ -10,7 +12,8 @@ import { Badge, Card, Segmented, Skeleton } from '../components/ui'
 import { BacktestCard, FundamentalsCard, NewsCard, OddsCard, TicketCard, VerdictCard, VitalsCard } from '../components/StockPanels'
 
 export default function StockPage({ budget, watchlist }: { budget: number; watchlist: string[] }) {
-  const { symbol = watchlist[0] || 'BEL' } = useParams()
+  const { symbol = watchlist[0] || 'BEL', fn: fnRaw = 'GP' } = useParams()
+  const fn = fnRaw.toUpperCase()
   const nav = useNavigate()
   const [d, setD] = useState<Any>(null)
   const [err, setErr] = useState('')
@@ -36,12 +39,7 @@ export default function StockPage({ budget, watchlist }: { budget: number; watch
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-1.5">
-        {watchlist.map((w) => (
-          <button key={w} onClick={() => nav(`/stock/${w}`)} className={`rounded-full px-3 py-1 text-[12px] font-medium ring-1 transition ${w === symbol.toUpperCase() ? 'bg-ink text-bg ring-ink' : 'text-mute ring-line hover:text-ink hover:ring-dim'}`}>{w}</button>
-        ))}
-      </div>
+    <div className="space-y-3">
 
       {err && <Card><div className="flex items-center gap-3 py-2 text-[14px]"><AlertTriangle className="text-warn" size={18} />{err}</div></Card>}
       {!d && !err && <div className="grid grid-cols-12 gap-4"><Skeleton className="col-span-12 h-16" /><Skeleton className="col-span-12 lg:col-span-8 h-[500px]" /><Skeleton className="col-span-12 lg:col-span-4 h-[500px]" /></div>}
@@ -68,8 +66,25 @@ export default function StockPage({ budget, watchlist }: { budget: number; watch
             </div>
           </div>
 
+          <div className="flex flex-wrap gap-1 border-b border-line">
+            {FUNCS.map((f, i) => (
+              <button key={f.code} onClick={() => nav(`/stock/${d.ticker}/${f.code}`)} title={`${f.desc} (Alt+${i + 1})`}
+                className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[12.5px] ${fn === f.code ? 'border-amber text-amber' : 'border-transparent text-mute hover:text-ink'}`}>
+                <span className="font-mono text-[10.5px] font-bold">{f.code}</span><span>{f.name}</span>
+              </button>
+            ))}
+          </div>
+
           {live && <LiveCard sym={d.ticker} budget={budget} onClose={() => setLive(false)} />}
-          <div className="grid grid-cols-12 gap-4">
+          {fn === 'DES' && <DES sym={d.ticker} price={d.price} />}
+          {fn === 'FA' && <FA sym={d.ticker} />}
+          {fn === 'RV' && <RV sym={d.ticker} />}
+          {fn === 'CACT' && <CACT sym={d.ticker} />}
+          {fn === 'N' && <NewsPanel news={d.news} name={d.profile.name} />}
+          {fn === 'ACC' && <AccuracyCard sym={d.ticker} />}
+          {fn === 'GP' && (
+
+          <div className="grid grid-cols-12 gap-3">
             <Card className="col-span-12 lg:col-span-8" pad={false}
               title="Price chart" right={<div className="flex flex-wrap items-center gap-2">
                 {toggle(avg, setAvg, 'Averages')}{toggle(plan, setPlan, 'Plan lines')}{toggle(trades, setTrades, 'Past trades')}
@@ -82,7 +97,7 @@ export default function StockPage({ budget, watchlist }: { budget: number; watch
                 {trades && <span>B = rule's past buys, numbers = ₹ result</span>}
               </div>
             </Card>
-            <div className="col-span-12 lg:col-span-4 space-y-4">
+            <div className="col-span-12 lg:col-span-4 space-y-3">
               <VerdictCard v={d.verdict} />
               <TicketCard plan={d.plan} price={d.price} />
             </div>
@@ -95,6 +110,8 @@ export default function StockPage({ budget, watchlist }: { budget: number; watch
             <div className="col-span-12 lg:col-span-7"><NewsCard news={d.news} /></div>
             <div className="col-span-12"><FundamentalsCard profile={d.profile} /></div>
           </div>
+          )}
+          <div className="src">Prices: Yahoo Finance daily candles, last updated {d.fetched}; intraday quotes ~15 min delayed. Plan, odds and backtest are model outputs, not advice.</div>
         </>
       )}
     </div>

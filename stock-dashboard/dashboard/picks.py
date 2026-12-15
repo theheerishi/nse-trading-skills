@@ -47,6 +47,9 @@ PAGEIND RAYMOND ABFRL TRIDENT WELSPUNLIV KAJARIACER CENTURYPLY GRAPHITE HEG
 """.split()
 
 
+INDUSTRY: dict = {}  # symbol -> NSE industry, filled from the Nifty 500 list
+
+
 def nse_universe(timeout: float = 8.0):
     """Nifty 500 symbols from NSE's public CSV; falls back to the built-in list."""
     for url in NIFTY500_URLS:
@@ -56,7 +59,9 @@ def nse_universe(timeout: float = 8.0):
                 "User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131 Safari/537.36", "Accept": "text/csv,*/*"})
             r.raise_for_status()
             text = r.content.decode("utf-8-sig", "replace")
-            syms = [row["Symbol"].strip() for row in csv.DictReader(io.StringIO(text)) if row.get("Symbol")]
+            rows = [row for row in csv.DictReader(io.StringIO(text)) if row.get("Symbol")]
+            syms = [row["Symbol"].strip() for row in rows]
+            INDUSTRY.update({row["Symbol"].strip(): (row.get("Industry") or "").strip() for row in rows})
             if len(syms) > 100:
                 return syms, f"Nifty 500 ({len(syms)} stocks, NSE list)"
         except Exception:

@@ -12,7 +12,7 @@ export function VerdictCard({ v }: { v: Any }) {
   return (
     <Card className="relative overflow-hidden">
       <div className="absolute inset-x-0 top-0 h-24 opacity-25 pointer-events-none" style={{ background: `radial-gradient(60% 100% at 20% 0%, ${c}, transparent)` }} />
-      <div className="relative pt-4">
+      <div className="relative">
         <div className="label">Verdict for today</div>
         <div className="mt-1.5 flex items-center gap-3">
           <div className="text-[28px] font-bold tracking-tight" style={{ color: c }}>{v.label}</div>

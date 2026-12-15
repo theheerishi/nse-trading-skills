@@ -18,7 +18,7 @@ export default function LearnPage({ glossary }: { glossary: Any[] }) {
       <div><h1 className="text-[26px] font-bold tracking-tight">Learn the basics</h1><p className="text-[13.5px] text-mute">Four habits behind every plan in this app.</p></div>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {STEPS.map(([I, t, s]: Any, i) => (
-          <Card key={t}><div className="pt-4"><div className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand/15 text-brand"><I size={16} /></span><span className="num text-[11px] text-dim">STEP {i + 1}</span></div>
+          <Card key={t}><div className="pt-0.5"><div className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand/15 text-brand"><I size={16} /></span><span className="num text-[11px] text-dim">STEP {i + 1}</span></div>
             <div className="mt-3 text-[15px] font-semibold">{t}</div><p className="mt-1 text-[13px] text-mute leading-snug">{s}</p></div></Card>
         ))}
       </div>

@@ -1,16 +1,18 @@
 import { Info } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-export function Card({ title, right, children, className = '', pad = true }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
+export function Card({ title, right, children, className = '', pad = true, code, src }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; pad?: boolean; code?: string; src?: { source?: string; delay?: string } | string }) {
+  const s = typeof src === 'string' ? src : src ? [src.source, src.delay].filter(Boolean).join(' · ') : ''
   return (
-    <section className={`card fade-in ${className}`}>
+    <section className={`card fade-in flex flex-col ${className}`}>
       {(title || right) && (
-        <header className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
-          <h3 className="text-[13px] font-semibold text-ink/90 flex items-center gap-1.5">{title}</h3>
+        <header className="flex items-center justify-between gap-3 border-b border-line px-3.5 py-2">
+          <h3 className="term-h flex items-center gap-1.5 [&_svg]:text-amber">{code && <span className="code">{code}</span>}{title}</h3>
           {right}
         </header>
       )}
-      <div className={pad ? 'px-4 pb-4' : ''}>{children}</div>
+      <div className={`flex-1 ${pad ? 'px-3.5 py-3' : ''}`}>{children}</div>
+      {s && <footer className="src border-t border-line/70 px-3.5 py-1.5">SRC {s}</footer>}
     </section>
   )
 }

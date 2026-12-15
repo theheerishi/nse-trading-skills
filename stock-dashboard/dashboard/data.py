@@ -168,10 +168,12 @@ def _yahoo_news(yahoo_symbol: str, count: int = 8):
 def _google_news(query: str, count: int = 10):
     url = "https://news.google.com/rss/search?" + urllib.parse.urlencode(
         {"q": query, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (stock-dashboard)"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            root = ET.fromstring(r.read())
+        import requests  # ships its own CA bundle; urllib fails HTTPS on some macOS Pythons
+
+        r = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0 (stock-dashboard)"})
+        r.raise_for_status()
+        root = ET.fromstring(r.content)
     except Exception:
         return []
     out = []

@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from dashboard import analysis, calibrate, data, explain, picks, sim, trades
+from dashboard import analysis, calibrate, data, explain, picks, sim, terminal, trades
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DEMO = os.environ.get("STOCK_PLANNER_DEMO") == "1"
@@ -105,7 +105,7 @@ def stock(symbol: str, budget: float = Query(2000.0, gt=0, le=1e8)):
     return clean({
         "symbol": ysym, "ticker": ysym.split(".")[0], "price": price,
         "change": price - prev, "change_pct": (price - prev) / prev * 100 if prev else 0,
-        "profile": mkt["profile"], "news": mkt["news"],
+        "profile": mkt["profile"], "news": [{**n, "sentiment": terminal.sentiment(n.get("title"))} for n in mkt["news"]],
         "candles": [{k: c[k] for k in ("date", "open", "high", "low", "close", "volume")} for c in candles[-500:]],
         "series": a["series"], "indicators": a["indicators"], "plan": a["plan"], "verdict": v,
         "indicator_rows": explain.indicator_rows(price, a["indicators"]),
@@ -134,6 +134,117 @@ def accuracy(symbol: str, horizon: int = Query(10, ge=3, le=30)):
     if len(candles) < 300:
         raise HTTPException(404, "Need about 14 months of prices to test the model on this stock.")
     return clean(cached(("acc", ysym, horizon), lambda: calibrate.report(candles, horizon=horizon), ttl=6 * 3600))
+
+
+# ---- terminal views ----
+
+def _demo_des(ysym):
+    import random
+    r = random.Random(ysym)
+    return {"name": f"Demo {ysym.split('.')[0]} Ltd", "sector": "Industrials", "industry": "Aerospace & Defense",
+            "summary": "Synthetic company used in demo mode. With live data this shows Yahoo's business description.",
+            "website": None, "employees": r.randint(2000, 90000), "city": "Bengaluru",
+            "officers": [{"name": "A. Example", "title": "Chairman & MD"}, {"name": "B. Example", "title": "CFO"}],
+            "stats": [{"label": k, "value": v} for k, v in [("Market cap", f"₹{r.randint(5, 300)*1000:,} Cr"), ("P/E (ttm)", f"{r.uniform(10, 60):.2f}"),
+                      ("P/B", f"{r.uniform(1, 12):.2f}"), ("ROE", f"{r.uniform(5, 30):.1f}%"), ("Net margin", f"{r.uniform(3, 25):.1f}%"),
+                      ("Dividend yield", f"{r.uniform(0, 3):.2f}%"), ("Debt/Equity", f"{r.uniform(0, 1.5):.2f}"), ("Beta", f"{r.uniform(0.5, 1.5):.2f}")]],
+            "targets": {"current": 150.0, "low": 120.0, "mean": 172.0, "median": 170.0, "high": 210.0}, "analysts": 18,
+            "recommendation": "buy", "recs": {"strongBuy": 6, "buy": 7, "hold": 3, "sell": 1, "strongSell": 1},
+            "holders": [{"label": "Insiders percent held", "value": 51.1}, {"label": "Institutions percent held", "value": 31.4}],
+            "institutions": [{"holder": "Example Mutual Fund", "pct": 3.2}, {"holder": "Example Life Insurance", "pct": 2.4}],
+            "isin": "INE000X00000", "meta": terminal.YAHOO_FUND, "demo": True}
+
+
+def _demo_fa():
+    import random
+    r = random.Random(3)
+    per = ["Mar 2022", "Mar 2023", "Mar 2024", "Mar 2025", "Mar 2026"]
+    rev = [round(15000 * 1.12 ** i * r.uniform(.95, 1.05), 1) for i in range(5)]
+    ni = [round(x * r.uniform(.14, .2), 1) for x in rev]
+    tbl = lambda rows, p=per: {"periods": p, "rows": rows}
+    return {"annual": tbl([{"label": "Revenue", "values": rev}, {"label": "Operating income", "values": [round(x * .22, 1) for x in rev]},
+                           {"label": "Net income", "values": ni}, {"label": "EPS (₹)", "values": [round(x / 731, 2) for x in ni]}]),
+            "quarterly": tbl([{"label": "Revenue", "values": [round(rev[-1] / 4 * r.uniform(.8, 1.2), 1) for _ in range(6)]},
+                              {"label": "Net income", "values": [round(ni[-1] / 4 * r.uniform(.7, 1.3), 1) for _ in range(6)]}],
+                             ["Sep 2025", "Dec 2025", "Mar 2026", "Jun 2026", "Sep 2026", "Dec 2026"]),
+            "balance": tbl([{"label": "Total assets", "values": [round(x * 2.1, 1) for x in rev]}, {"label": "Total debt", "values": [round(x * .1, 1) for x in rev]},
+                            {"label": "Shareholders' equity", "values": [round(x * .9, 1) for x in rev]}]),
+            "cashflow": tbl([{"label": "Operating cash flow", "values": [round(x * .2, 1) for x in rev]}, {"label": "Free cash flow", "values": [round(x * .12, 1) for x in rev]}]),
+            "ratios": tbl([{"label": "Net margin %", "values": [round(a / b * 100, 1) for a, b in zip(ni, rev)]},
+                           {"label": "Revenue growth %", "values": [None] + [round((b / a - 1) * 100, 1) for a, b in zip(rev, rev[1:])]}]),
+            "unit": "₹ crore", "meta": terminal.YAHOO_FUND, "demo": True}
+
+
+def _sym(symbol):
+    try:
+        return data.normalise_symbol(symbol)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/overview")
+def overview():
+    return clean(cached(("overview",), lambda: terminal.overview(demo=DEMO), ttl=300))
+
+
+@app.get("/api/quotes")
+def quotes(symbols: str):
+    syms = [s for s in symbols.split(",") if s.strip()][:40]
+    ys = [_sym(s) for s in syms]
+    def load():
+        got = {s: _demo_candles(s) for s in ys} if DEMO else data.fetch_many(ys, period="3mo")
+        return [{"symbol": s.split(".")[0], **terminal._series_stats([c["close"] for c in got.get(s, [])])} for s in ys]
+    return clean(cached(("quotes", tuple(ys)), load, ttl=60))
+
+
+@app.get("/api/des/{symbol}")
+def des(symbol: str):
+    ysym = _sym(symbol)
+    return clean(cached(("des", ysym), lambda: _demo_des(ysym) if DEMO else terminal.describe(ysym), ttl=3600))
+
+
+@app.get("/api/fa/{symbol}")
+def fa(symbol: str):
+    ysym = _sym(symbol)
+    return clean(cached(("fa", ysym), lambda: _demo_fa() if DEMO else terminal.financials(ysym), ttl=6 * 3600))
+
+
+@app.get("/api/events/{symbol}")
+def events(symbol: str):
+    ysym = _sym(symbol)
+    def demo():
+        return {"upcoming": [{"label": "Earnings Date", "value": "2027-01-28"}, {"label": "Ex-Dividend Date", "value": "2027-02-10"}],
+                "dividends": [{"date": "2026-08-14", "amount": 1.5}, {"date": "2026-02-12", "amount": 0.8}],
+                "splits": [{"date": "2022-09-14", "ratio": 3.0}],
+                "earnings": [{"date": "2026-10-29", "eps_est": 1.9, "eps": 2.05, "surprise": 7.9}], "meta": terminal.YAHOO_FUND, "demo": True}
+    return clean(cached(("ev", ysym), lambda: demo() if DEMO else terminal.events(ysym), ttl=6 * 3600))
+
+
+@app.get("/api/peers/{symbol}")
+def peers(symbol: str):
+    ysym = _sym(symbol)
+    def load():
+        if DEMO:
+            import random
+            r = random.Random(ysym)
+            rows = [{"symbol": s, "name": s, "price": r.uniform(100, 3000), "mcap_cr": r.uniform(5e3, 3e5), "pe": r.uniform(10, 70),
+                     "pb": r.uniform(1, 12), "roe": r.uniform(4, 30), "margin": r.uniform(2, 25), "rev_growth": r.uniform(-5, 30),
+                     "div_yield": r.uniform(0, 3), "y1": r.uniform(-30, 60)} for s in [ysym.split(".")[0], "HAL", "BDL", "MAZDOCK", "COCHINSHIP", "DATAPATTNS"]]
+            return {"industry": "Aerospace & Defense (demo)", "rows": rows, "meta": terminal.YAHOO, "demo": True}
+        if not picks.INDUSTRY:
+            picks.nse_universe()
+        return terminal.peers(ysym, picks.INDUSTRY)
+    return clean(cached(("peers", ysym), load, ttl=3600))
+
+
+@app.get("/api/news")
+def market_news():
+    def demo():
+        heads = ["Sensex, Nifty rise as banks rally; IT stocks gain", "Rupee falls against dollar on crude surge",
+                 "RBI keeps repo rate unchanged, signals growth focus", "Metal stocks drop on weak China data"]
+        return {"items": [{"title": h, "url": "https://example.com", "date": "2026-12-15T09:00:00", "source": "Demo", "sentiment": terminal.sentiment(h)} for h in heads],
+                "meta": {"source": "Demo", "delay": "-", "sentiment": "keyword-based"}}
+    return clean(cached(("mnews",), lambda: demo() if DEMO else terminal.market_news(), ttl=300))
 
 
 # ---- live mode: today's price + simulation from the current price ----

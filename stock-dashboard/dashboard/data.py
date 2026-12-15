@@ -1,0 +1,190 @@
+"""Market data for any NSE (or BSE) symbol, from free sources.
+
+- Prices and fundamentals: Yahoo Finance through the `yfinance` package
+  (NSE symbols end in .NS, BSE in .BO). Prices are split-adjusted.
+- News: Yahoo Finance headlines for the ticker plus Google News search
+  results for the company, newest first.
+
+Yahoo's data is unofficial and can lag or have gaps; check prices against
+Groww before you place an order.
+"""
+
+from __future__ import annotations
+
+import email.utils
+import re
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+
+SYMBOL_RE = re.compile(r"^[A-Z0-9][A-Z0-9&\-]{0,19}(\.(NS|BO))?$")
+
+
+def normalise_symbol(raw: str) -> str:
+    s = (raw or "").strip().upper().replace(" ", "")
+    if s.startswith("NSE:"):
+        s = s[4:]
+    if not SYMBOL_RE.match(s):
+        raise ValueError(f"'{raw}' doesn't look like an NSE symbol (for example BEL, KOTAKBANK, M&M).")
+    return s if s.endswith((".NS", ".BO")) else s + ".NS"
+
+
+def _num(v):
+    try:
+        f = float(v)
+        return None if f != f else f  # drop NaN
+    except (TypeError, ValueError):
+        return None
+
+
+def fetch_candles(yahoo_symbol: str, period: str = "2y"):
+    import yfinance as yf
+
+    df = yf.Ticker(yahoo_symbol).history(period=period, interval="1d", auto_adjust=False, actions=False)
+    if df is None or df.empty:
+        raise LookupError(f"No price history found for {yahoo_symbol}. Check the symbol on NSE.")
+    rows = []
+    for ts, r in df.iterrows():
+        o, h, l, c = (_num(r[k]) for k in ("Open", "High", "Low", "Close"))
+        if None in (o, h, l, c) or c <= 0:
+            continue
+        rows.append({"date": ts.strftime("%Y-%m-%d"), "open": round(o, 2), "high": round(h, 2),
+                     "low": round(l, 2), "close": round(c, 2), "volume": int(_num(r.get("Volume")) or 0)})
+    return rows
+
+
+FUNDAMENTAL_FIELDS = [
+    ("Market cap", "marketCap", "crore"),
+    ("P/E (trailing)", "trailingPE", "x"),
+    ("P/E (forward)", "forwardPE", "x"),
+    ("Price / book", "priceToBook", "x"),
+    ("EPS (trailing)", "trailingEps", "rs"),
+    ("Book value / share", "bookValue", "rs"),
+    ("Return on equity", "returnOnEquity", "pct"),
+    ("Return on assets", "returnOnAssets", "pct"),
+    ("Profit margin", "profitMargins", "pct"),
+    ("Revenue growth (yoy)", "revenueGrowth", "pct"),
+    ("Earnings growth (yoy)", "earningsGrowth", "pct"),
+    ("Debt / equity", "debtToEquity", "x"),
+    ("Dividend yield", "dividendYield", "pct_raw"),
+    ("Beta", "beta", "x"),
+]
+
+
+def fetch_profile(yahoo_symbol: str):
+    import yfinance as yf
+
+    t = yf.Ticker(yahoo_symbol)
+    try:
+        info = t.info or {}
+    except Exception:  # Yahoo sometimes refuses the info call; prices still work
+        info = {}
+    fund = []
+    for label, key, kind in FUNDAMENTAL_FIELDS:
+        v = _num(info.get(key))
+        if v is None:
+            continue
+        if kind == "crore":
+            text = f"Rs {v / 1e7:,.0f} Cr"
+        elif kind == "pct":
+            text = f"{v * 100:.1f}%"
+        elif kind == "pct_raw":  # yfinance already gives dividendYield in percent
+            text = f"{v:.2f}%"
+        elif kind == "rs":
+            text = f"Rs {v:,.2f}"
+        else:
+            text = f"{v:,.2f}"
+        fund.append({"metric": label, "value": text})
+    live = None
+    try:
+        live = _num(t.fast_info["last_price"])
+    except Exception:
+        pass
+    return {
+        "name": info.get("longName") or info.get("shortName") or yahoo_symbol,
+        "sector": info.get("sector"),
+        "industry": info.get("industry"),
+        "live_price": live,
+        "fundamentals": fund,
+    }
+
+
+def _yahoo_news(yahoo_symbol: str, count: int = 8):
+    import yfinance as yf
+
+    out = []
+    try:
+        items = yf.Ticker(yahoo_symbol).get_news(count=count)
+    except Exception:
+        return out
+    for it in items or []:
+        c = it.get("content", it)
+        url = ((c.get("canonicalUrl") or {}).get("url")) or c.get("link")
+        date = c.get("pubDate") or c.get("providerPublishTime")
+        if isinstance(date, (int, float)):
+            date = datetime.fromtimestamp(date, tz=timezone.utc).isoformat()
+        out.append({"title": c.get("title"), "url": url, "date": date,
+                    "source": (c.get("provider") or {}).get("displayName") or c.get("publisher") or "Yahoo Finance"})
+    return out
+
+
+def _google_news(query: str, count: int = 10):
+    url = "https://news.google.com/rss/search?" + urllib.parse.urlencode(
+        {"q": query, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (stock-dashboard)"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            root = ET.fromstring(r.read())
+    except Exception:
+        return []
+    out = []
+    for item in root.iter("item"):
+        title = item.findtext("title") or ""
+        src = item.findtext("source") or ""
+        if src and title.endswith(" - " + src):
+            title = title[: -len(src) - 3]
+        date = item.findtext("pubDate")
+        try:
+            date = email.utils.parsedate_to_datetime(date).isoformat()
+        except Exception:
+            pass
+        out.append({"title": title, "url": item.findtext("link"), "date": date, "source": src or "Google News"})
+        if len(out) >= count:
+            break
+    return out
+
+
+def fetch_news(yahoo_symbol: str, company: str, count: int = 12):
+    seen, merged = set(), []
+    for n in _yahoo_news(yahoo_symbol) + _google_news(f'"{company}" share OR stock', count):
+        key = (n.get("title") or "").lower()[:80]
+        if not n.get("title") or key in seen or not str(n.get("url", "")).startswith("http"):
+            continue
+        seen.add(key)
+        merged.append(n)
+    merged.sort(key=lambda n: str(n.get("date") or ""), reverse=True)
+    return merged[:count]
+
+
+def demo_candles(seed: int = 1, n: int = 500, start: float = 150.0):
+    """Synthetic candles for trying the app offline (`--demo`). Not real prices."""
+    import random
+
+    rnd = random.Random(seed)
+    rows, p = [], start
+    d = datetime(2025, 1, 1)
+    from datetime import timedelta
+
+    while len(rows) < n:
+        d += timedelta(days=1)
+        if d.weekday() >= 5:
+            continue
+        o = p * (1 + rnd.gauss(0, 0.006))
+        c = o * (1 + rnd.gauss(0.0004, 0.016))
+        h = max(o, c) * (1 + abs(rnd.gauss(0, 0.007)))
+        l = min(o, c) * (1 - abs(rnd.gauss(0, 0.007)))
+        rows.append({"date": d.strftime("%Y-%m-%d"), "open": round(o, 2), "high": round(h, 2),
+                     "low": round(l, 2), "close": round(c, 2), "volume": int(rnd.uniform(2e6, 9e6))})
+        p = c
+    return rows

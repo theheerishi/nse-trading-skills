@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from dashboard import analysis, data, sim  # noqa: E402
+from dashboard import analysis, data, explain, sim, trades  # noqa: E402
 
 
 class Charges(unittest.TestCase):
@@ -114,6 +114,60 @@ class Simulation(unittest.TestCase):
         moves = [[0, math.log(1.2), math.log(0.8), 0]] * 30
         r = sim.simulate(moves, 100.0, 90.0, 110.0, 10, horizon=3, n_paths=10_000)
         self.assertEqual(r["p_stop"], 1.0)
+
+
+class Verdicts(unittest.TestCase):
+    def _plan(self, **kw):
+        p = {"entry": 100.0, "stop": 95.0, "target": 115.0, "qty": 50, "zone": [99.0, 101.0]}
+        p.update(kw)
+        return p
+
+    def test_buy_when_everything_lines_up(self):
+        ind = {"sma50": 95, "sma200": 90, "rsi14": 55}
+        v = explain.verdict(100.5, ind, self._plan(), 5000)
+        self.assertEqual(v["label"], explain.BUY)
+        self.assertEqual(v["score"], v["out_of"])
+
+    def test_wait_when_far_above_zone(self):
+        ind = {"sma50": 95, "sma200": 90, "rsi14": 55}
+        v = explain.verdict(106, ind, self._plan(), 5000)
+        self.assertEqual(v["label"], explain.WAIT)
+
+    def test_avoid_in_downtrend(self):
+        ind = {"sma50": 105, "sma200": 110, "rsi14": 40}
+        v = explain.verdict(100, ind, self._plan(), 5000)
+        self.assertEqual(v["label"], explain.AVOID)
+
+    def test_avoid_when_charges_eat_the_reward(self):
+        ind = {"sma50": 95, "sma200": 90, "rsi14": 55}
+        v = explain.verdict(100, ind, self._plan(target=101.0, qty=2), 200)
+        self.assertEqual(v["label"], explain.AVOID)
+
+    def test_indicator_rows_have_meanings(self):
+        rows = explain.indicator_rows(100, {"sma20": 98, "sma50": 95, "sma200": 90, "rsi14": 75, "macd_hist": 0.4,
+                                            "atr14": 2.0, "volume_vs_20d": 1.5})
+        self.assertTrue(all(r["What it means"] for r in rows))
+        self.assertIn("overheated", rows[3]["What it means"])
+
+
+class Journal(unittest.TestCase):
+    def test_round_trip_and_status(self):
+        import tempfile
+        from pathlib import Path
+
+        t = trades.new_trade("bel", "2026-12-15", 420.0, 4, 410.0, 440.0, "test")
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "trades.csv"
+            trades.save([t], p)
+            back = trades.load(p)
+        self.assertEqual(back[0]["symbol"], "BEL")
+        self.assertEqual(back[0]["qty"], 4)
+        self.assertIn("stop-loss", trades.status(back[0], 409.0)["status"])
+        self.assertIn("Target", trades.status(back[0], 441.0)["status"])
+        up = trades.status(back[0], 430.0)
+        self.assertAlmostEqual(up["pnl"], 40 - analysis.charges(1680, 1720)["total"], places=2)
+        back[0]["sell_price"] = 400.0
+        self.assertTrue(trades.status(back[0], None)["closed"])
 
 
 if __name__ == "__main__":

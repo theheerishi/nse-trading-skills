@@ -1,5 +1,43 @@
 # NSE stock planner
 
+> **New (v3): a React web app** with TradingView-style charts and a **Picks** page.
+> The older Streamlit version (`app.py`) still works, but the web app is the main one now.
+
+## Run the web app on your Mac
+
+```bash
+cd ~/nse-trading-skills/stock-dashboard
+git pull
+source .venv/bin/activate
+pip install -r requirements.txt
+cd web && npm install && npm run build && cd ..     # needs Node 20+ (brew install node)
+uvicorn server:app --port 8000
+```
+Open http://localhost:8000. Pages: **Stock** (chart, verdict, trade plan, 1M simulations,
+backtest, health check, news, company numbers), **Picks** (scan the Nifty 500), **My trades**, **Learn**.
+
+### How picks are chosen
+For each stock in the Nifty 500 (NSE's public list; a built-in list of ~230 large stocks if that
+download fails) the app downloads 2 years of daily prices and **replays the plan rule over the past
+year**, using only data available on each day: a buy limit at the plan's entry (fills if a low touches
+it within 5 sessions), exit at the stop, the target, or after 20 sessions, one trade at a time,
+Groww charges deducted. A stock becomes a pick only if:
+- the rule made money on it (avg profit after charges > 0, wins at least 1.2x losses, 4+ trades),
+- today's verdict is not "Avoid" (no downtrend, reward big enough after charges),
+- the buy zone is within 5% of today's price.
+
+Picks are ranked by past profit per trade (shrunk toward zero when there are few trades) plus
+today's signals. Past results don't guarantee future ones; small samples are noisy.
+
+### Host it (Render, free)
+`render.yaml` at the repo root deploys `stock-dashboard/Dockerfile`. On render.com: New → Blueprint →
+pick this repo. The free plan sleeps after 15 minutes idle (first visit then takes ~1 minute), and
+its disk resets on restart, so the trade journal there is temporary. Yahoo may refuse company
+numbers from cloud servers; prices still work.
+
+---
+
+
 A beginner-friendly dashboard for any NSE stock, built to be read at a glance:
 
 - **📈 Stock**: a 🟢 Buy zone / 🟠 Wait / 🔴 Avoid verdict with a signal gauge and short reason chips; buy price, stop-loss, target and shares for your budget; a rupee "trade ladder" (loss at the stop, break-even, gain at the target after Groww charges); a chart with the buy zone and a scenario cone; odds from 1,000,000 simulated futures as a donut; momentum gauge, trend bars, company numbers and news, each with a one-line meaning.

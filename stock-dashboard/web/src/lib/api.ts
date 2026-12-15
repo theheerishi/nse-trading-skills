@@ -1,0 +1,23 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export type Any = any
+
+async function req(path: string, init?: RequestInit) {
+  const r = await fetch(path, init)
+  const body = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(body?.detail || `Request failed (${r.status})`)
+  return body
+}
+
+export const api = {
+  meta: () => req('/api/meta'),
+  stock: (sym: string, budget: number) => req(`/api/stock/${encodeURIComponent(sym)}?budget=${budget}`),
+  sim: (sym: string, p: { entry: number; stop: number; target: number; qty: number; horizon: number; paths: number; drift: string }) =>
+    req(`/api/sim/${encodeURIComponent(sym)}?` + new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))),
+  picks: () => req('/api/picks'),
+  scan: (budget: number) => req(`/api/picks/scan?budget=${budget}`, { method: 'POST' }),
+  trades: () => req('/api/trades'),
+  addTrade: (t: Any) => req('/api/trades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(t) }),
+  closeTrade: (id: string, sell_date: string, sell_price: number) =>
+    req(`/api/trades/${id}/close`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sell_date, sell_price }) }),
+  deleteTrade: (id: string) => req(`/api/trades/${id}`, { method: 'DELETE' }),
+}

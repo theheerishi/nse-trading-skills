@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-bg: #0a0d12;
+  --color-panel: #10141b;
+  --color-panel2: #151a23;
+  --color-line: #1f2733;
+  --color-ink: #e7ebf2;
+  --color-mute: #8a94a6;
+  --color-dim: #5b6576;
+  --color-up: #22c55e;
+  --color-down: #f43f5e;
+  --color-warn: #f59e0b;
+  --color-brand: #3b82f6;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+.num { font-variant-numeric: tabular-nums; }
+.card {
+  background: linear-gradient(180deg, var(--color-panel) 0%, #0e1218 100%);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+}
+.label { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--color-mute); font-weight: 600; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #232b38; border-radius: 8px; }
+.fade-in { animation: fade .25s ease-out; }
+@keyframes fade { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+.shimmer { background: linear-gradient(90deg, #121821 25%, #19202b 50%, #121821 75%); background-size: 200% 100%; animation: sh 1.2s infinite; border-radius: 10px; }
+@keyframes sh { from { background-position: 200% 0 } to { background-position: -200% 0 } }

@@ -55,6 +55,25 @@ class Api(unittest.TestCase):
         r = self.c.get("/api/sim/BEL?entry=150&stop=145&target=160&qty=13&paths=20000")
         self.assertAlmostEqual(sum(r.json()[k] for k in ("p_target", "p_stop", "p_time")), 1.0, places=6)
 
+    def test_live(self):
+        d = self.c.get("/api/live/BEL?paths=20000").json()
+        self.assertIn("open", d["market"])
+        self.assertGreater(len(d["intraday"]["points"]), 10)
+        if d["now_sim"]:
+            self.assertAlmostEqual(sum(d["now_sim"][k] for k in ("p_target", "p_stop", "p_time")), 1.0, places=6)
+
+    def test_scan_custom_list(self):
+        import time
+        r = self.c.post("/api/picks/scan?budget=2000", json={"symbols": ["BEL", "nse:kotakbank", "bad sym!"], "label": "Screener: test"})
+        self.assertEqual(r.status_code, 200)
+        for _ in range(100):
+            if not self.c.get("/api/picks").json()["status"]["running"]:
+                break
+            time.sleep(0.1)
+        res = self.c.get("/api/picks").json()["result"]
+        self.assertEqual(res["universe"], "Screener: test")
+        self.assertEqual(res["scanned"], 2)
+
     def test_trades_roundtrip(self):
         self.c.post("/api/trades", json={"symbol": "bel", "buy_date": "2026-12-10", "buy_price": 148, "qty": 13, "stop": 142, "target": 160})
         rows = self.c.get("/api/trades").json()

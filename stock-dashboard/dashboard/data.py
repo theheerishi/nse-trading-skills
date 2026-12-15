@@ -54,6 +54,42 @@ def fetch_candles(yahoo_symbol: str, period: str = "2y"):
     return rows
 
 
+def fetch_intraday(yahoo_symbol: str):
+    """Today's 1-minute prices from Yahoo (delayed a few minutes for NSE)."""
+    import yfinance as yf
+
+    df = yf.Ticker(yahoo_symbol).history(period="1d", interval="1m", auto_adjust=False, actions=False)
+    if df is None or df.empty:
+        return None
+    pts = []
+    for ts, r in df.iterrows():
+        c = _num(r["Close"])
+        if c:
+            pts.append({"t": ts.strftime("%H:%M"), "price": round(c, 2)})
+    if not pts:
+        return None
+    return {"points": pts, "last": pts[-1]["price"], "time": pts[-1]["t"],
+            "open": round(_num(df["Open"].iloc[0]) or pts[0]["price"], 2),
+            "high": round(float(df["High"].max()), 2), "low": round(float(df["Low"].min()), 2),
+            "date": df.index[-1].strftime("%Y-%m-%d")}
+
+
+def demo_intraday(last_close: float, seed: int):
+    """Synthetic minute prices that move a little on every call (for testing live mode)."""
+    import random
+    import time as _t
+
+    n = 30 + int(_t.time() // 15) % 300
+    rnd = random.Random(seed)
+    p, pts = last_close, []
+    for i in range(n):
+        p *= 1 + rnd.gauss(0, 0.0012)
+        pts.append({"t": f"{9 + (15 + i) // 60:02d}:{(15 + i) % 60:02d}", "price": round(p, 2)})
+    prices = [x["price"] for x in pts]
+    return {"points": pts, "last": prices[-1], "time": pts[-1]["t"], "open": prices[0],
+            "high": max(prices), "low": min(prices), "date": "demo"}
+
+
 FUNDAMENTAL_FIELDS = [
     ("Market cap", "marketCap", "crore"),
     ("P/E (trailing)", "trailingPE", "x"),

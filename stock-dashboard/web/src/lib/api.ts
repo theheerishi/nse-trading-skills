@@ -14,7 +14,9 @@ export const api = {
   sim: (sym: string, p: { entry: number; stop: number; target: number; qty: number; horizon: number; paths: number; drift: string }) =>
     req(`/api/sim/${encodeURIComponent(sym)}?` + new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)]))),
   picks: () => req('/api/picks'),
-  scan: (budget: number) => req(`/api/picks/scan?budget=${budget}`, { method: 'POST' }),
+  scan: (budget: number, list?: { symbols: string[]; label: string }) =>
+    req(`/api/picks/scan?budget=${budget}`, list ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(list) } : { method: 'POST' }),
+  live: (sym: string, budget: number) => req(`/api/live/${encodeURIComponent(sym)}?budget=${budget}`),
   trades: () => req('/api/trades'),
   addTrade: (t: Any) => req('/api/trades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(t) }),
   closeTrade: (id: string, sell_date: string, sell_price: number) =>

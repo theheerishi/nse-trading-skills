@@ -125,15 +125,67 @@ def simulate(symbol: str, entry: float, stop: float, target: float, qty: int,
                                                   n_paths=paths, drift=drift)))
 
 
+# ---- live mode: today's price + simulation from the current price ----
+
+def market_status():
+    now = datetime.now(IST)
+    open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
+    return {"open": open_, "now": now.strftime("%I:%M:%S %p IST"),
+            "note": "Market open (NSE 9:15 AM to 3:30 PM IST, Mon to Fri)" if open_ else
+                    "Market closed: showing the last prices. Live updates resume at 9:15 AM IST on the next trading day."}
+
+
+@app.get("/api/live/{symbol}")
+def live(symbol: str, budget: float = Query(2000.0, gt=0, le=1e8), horizon: int = Query(10, ge=1, le=60),
+         paths: int = Query(200_000, ge=1000, le=1_000_000)):
+    try:
+        ysym = data.normalise_symbol(symbol)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    mkt = market(ysym)
+    candles = list(mkt["candles"])
+    if DEMO:
+        intra = data.demo_intraday(candles[-1]["close"], seed=sum(map(ord, ysym)))
+    else:
+        intra = cached(("intra", ysym), lambda: data.fetch_intraday(ysym), ttl=15)
+    if not intra:
+        raise HTTPException(404, "No prices for today yet.")
+    price = intra["last"]
+    # put today's session into the daily candles so the plan sees it
+    today = {"date": intra["date"], "open": intra["open"], "high": intra["high"], "low": intra["low"],
+             "close": price, "volume": candles[-1].get("volume", 0)}
+    if candles and candles[-1]["date"] == intra["date"]:
+        candles[-1] = today
+    elif intra["date"] != "demo":
+        candles.append(today)
+    plan = analysis.build_plan(candles, price, budget)
+    ind = analysis.indicator_snapshot(candles)
+    v = explain.verdict(price, ind, plan, budget)
+    qty_now = int(budget // price) if price > 0 else 0
+    now_sim = None
+    if qty_now and plan["stop"] < price < plan["target"]:
+        moves = analysis.day_moves(candles)
+        now_sim = sim.simulate(moves, price, plan["stop"], plan["target"], qty_now, horizon=horizon,
+                               n_paths=paths, drift="none", seed=int(time.time()) % 100000)
+        now_sim.pop("cone", None)
+        now_sim.pop("hist", None)
+    return clean({"symbol": ysym, "price": price, "intraday": intra, "market": market_status(),
+                  "plan": plan, "verdict": {k: v[k] for k in ("label", "tone", "headline", "score", "out_of")},
+                  "qty_now": qty_now, "now_sim": now_sim,
+                  "now_note": None if now_sim else "Price is outside the stop-to-target range, so buying now has no plan."})
+
+
 # ---- picks scan (runs in the background, results cached on disk for the day) ----
 
 SCAN_FILE = Path(trades.journal_path()).parent / "picks.json"
 _scan = {"running": False, "done": 0, "total": 0, "universe": "", "started": None, "error": None}
 
 
-def _run_scan(budget: float, limit: int | None):
+def _run_scan(budget: float, limit: int | None, custom: list | None = None, custom_label: str = ""):
     try:
-        if DEMO:
+        if custom:
+            syms, label = custom, custom_label or f"Your list ({len(custom)} stocks)"
+        elif DEMO:
             syms, label = [f"DEMO{i}" for i in range(1, 41)], "40 demo stocks (synthetic)"
         else:
             syms, label = picks.nse_universe()
@@ -163,12 +215,28 @@ def _run_scan(budget: float, limit: int | None):
         _scan["running"] = False
 
 
+class ScanIn(BaseModel):
+    symbols: list[str] = []
+    label: str = ""
+
+
 @app.post("/api/picks/scan")
-def start_scan(budget: float = Query(2000.0, gt=0), limit: int | None = Query(None, ge=5, le=600)):
+def start_scan(budget: float = Query(2000.0, gt=0), limit: int | None = Query(None, ge=5, le=600),
+               body: ScanIn | None = None):
     if _scan["running"]:
         return _scan
+    custom = []
+    for s in (body.symbols if body else [])[:1000]:
+        try:
+            custom.append(data.normalise_symbol(s))
+        except ValueError:
+            pass
+    custom = list(dict.fromkeys(custom))
+    if body and body.symbols and not custom:
+        raise HTTPException(400, "None of those look like NSE symbols.")
     _scan.update(running=True, error=None, started=now_ist(), done=0, total=0)
-    threading.Thread(target=_run_scan, args=(budget, limit), daemon=True).start()
+    threading.Thread(target=_run_scan, args=(budget, limit, custom or None, body.label if body else ""),
+                     daemon=True).start()
     return _scan
 
 

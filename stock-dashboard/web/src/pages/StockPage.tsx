@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, NotebookPen } from 'lucide-react'
+import { AlertTriangle, NotebookPen, Radio, ExternalLink } from 'lucide-react'
+import LiveCard from '../components/LiveCard'
 import { api, type Any } from '../lib/api'
 import { pct, rs, today } from '../lib/format'
 import PriceChart from '../components/PriceChart'
@@ -16,6 +17,7 @@ export default function StockPage({ budget, watchlist }: { budget: number; watch
   const [avg, setAvg] = useState(true)
   const [plan, setPlan] = useState(true)
   const [trades, setTrades] = useState(false)
+  const [live, setLive] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -59,10 +61,13 @@ export default function StockPage({ budget, watchlist }: { budget: number; watch
             </div>
             <div className="ml-auto flex items-center gap-3">
               <span className="text-[11.5px] text-dim">Updated {d.fetched}</span>
+              <a href={`https://www.screener.in/company/${encodeURIComponent(d.ticker)}/consolidated/`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-mute ring-1 ring-line hover:text-ink"><ExternalLink size={14} />Screener</a>
+              <button onClick={() => setLive(!live)} className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold ring-1 ${live ? 'bg-up/15 text-up ring-up/40' : 'text-ink ring-line hover:bg-white/5'}`}><Radio size={15} />{live ? 'Live on' : 'Go live'}</button>
               <button onClick={addTrade} disabled={!d.plan.qty} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-[13px] font-semibold text-white hover:bg-brand/90 disabled:opacity-40"><NotebookPen size={15} />Track this trade</button>
             </div>
           </div>
 
+          {live && <LiveCard sym={d.ticker} budget={budget} onClose={() => setLive(false)} />}
           <div className="grid grid-cols-12 gap-4">
             <Card className="col-span-12 lg:col-span-8" pad={false}
               title="Price chart" right={<div className="flex flex-wrap items-center gap-2">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Sparkles, RefreshCw, Filter, History, Target, ShieldAlert, Info, Search } from 'lucide-react'
+import { Sparkles, RefreshCw, Filter, History, Target, ShieldAlert, Info, Search, Upload, ExternalLink } from 'lucide-react'
+import { useLocal } from '../lib/store'
 import { api, type Any } from '../lib/api'
 import { rs, signedRs, tone, pct } from '../lib/format'
 import { Badge, Card, Empty, Meter, Spark } from '../components/ui'
@@ -49,7 +50,31 @@ export default function PicksPage({ budget }: { budget: number }) {
     if (s.status.running) timer.current = window.setTimeout(load, 1500)
   })
   useEffect(() => { load(); return () => clearTimeout(timer.current) }, [])
-  const scan = () => api.scan(budget).then(() => { clearTimeout(timer.current); load() })
+  const [source, setSource] = useLocal<'nifty' | 'mine'>('scanSource', 'nifty')
+  const [mine, setMine] = useLocal<{ symbols: string[]; label: string }>('myList', { symbols: [], label: '' })
+  const [paste, setPaste] = useState('')
+  const [scanErr, setScanErr] = useState('')
+  const scan = () => {
+    setScanErr('')
+    const list = source === 'mine' && mine.symbols.length ? mine : undefined
+    if (source === 'mine' && !list) { setScanErr('Add your Screener list first.'); return }
+    api.scan(budget, list).then(() => { clearTimeout(timer.current); load() }).catch((e) => setScanErr(e.message))
+  }
+  const parseList = (text: string, label: string) => {
+    const lines = text.split(/\r?\n/).filter((l) => l.trim())
+    let syms: string[] = []
+    const head = (lines[0] || '').split(',').map((h) => h.replace(/"/g, '').trim().toLowerCase())
+    const col = head.findIndex((h) => /nse\s*code|^symbol$|nse symbol|ticker/.test(h))
+    if (col >= 0 && lines.length > 1) {
+      syms = lines.slice(1).map((l) => (l.split(',')[col] || '').replace(/"/g, '').trim())
+    } else {
+      syms = text.split(/[\s,;]+/)
+    }
+    syms = [...new Set(syms.map((s) => s.toUpperCase().replace(/^NSE:/, '')).filter((s) => /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(s)))]
+    if (!syms.length) { setScanErr("Couldn't find NSE symbols in that. A Screener export has an 'NSE Code' column."); return }
+    setMine({ symbols: syms, label }); setSource('mine'); setScanErr('')
+  }
+  const onFile = (f?: File) => f && f.text().then((t) => parseList(t, `Screener: ${f.name.replace(/\.csv$/i, '')}`))
 
   const st = state?.status, res = state?.result
   const rows = useMemo(() => {
@@ -71,6 +96,28 @@ export default function PicksPage({ budget }: { budget: number }) {
           <RefreshCw size={16} className={st?.running ? 'animate-spin' : ''} />{st?.running ? 'Scanning…' : res ? 'Scan again' : 'Scan the market'}
         </button>
       </div>
+
+      <Card title="What to scan" right={<a href="https://www.screener.in/explore/" target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[12px] text-brand hover:underline">Open Screener <ExternalLink size={12} /></a>}>
+        <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-4 items-start">
+          <div className="inline-flex rounded-lg bg-white/[.04] p-0.5 ring-1 ring-line">
+            {([['nifty', 'Nifty 500'], ['mine', `My Screener list${mine.symbols.length ? ` (${mine.symbols.length})` : ''}`]] as const).map(([v, l]) => (
+              <button key={v} onClick={() => setSource(v)} className={`px-3 py-1.5 text-[12.5px] font-medium rounded-md ${source === v ? 'bg-white/10 text-ink' : 'text-mute hover:text-ink'}`}>{l}</button>
+            ))}
+          </div>
+          {source === 'mine' ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2 items-center">
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium ring-1 ring-line hover:bg-white/5"><Upload size={14} />Upload Screener CSV
+                  <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} /></label>
+                <input value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="…or paste symbols: BEL, HAL, KOTAKBANK" className="h-8 flex-1 min-w-[200px] rounded-lg bg-white/[.04] px-3 text-[12.5px] ring-1 ring-line outline-none focus:ring-brand/60" />
+                <button onClick={() => paste.trim() && parseList(paste, 'Your list')} className="rounded-lg px-3 py-1.5 text-[12.5px] ring-1 ring-line hover:bg-white/5">Use these</button>
+              </div>
+              <div className="text-[12px] text-mute">{mine.symbols.length ? <><b className="text-ink">{mine.label}</b>: {mine.symbols.slice(0, 12).join(', ')}{mine.symbols.length > 12 ? ` +${mine.symbols.length - 12} more` : ''}</> : 'Run a screen on screener.in (for example low P/E with high ROE), press Export, and upload the CSV here. Export needs a Screener premium plan; on the free plan, paste the NSE symbols instead.'}</div>
+            </div>
+          ) : <div className="text-[12.5px] text-mute pt-1.5">All 500 stocks in the Nifty 500 index (NSE's official list). Takes about a minute.</div>}
+        </div>
+        {scanErr && <div className="mt-2 text-[12.5px] text-down">{scanErr}</div>}
+      </Card>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         {[

@@ -78,6 +78,43 @@ Once installed, just talk naturally:
 "Weekly vs daily trend on ICICIBANK"
 ```
 
+## Day Trader Pack (third-party, US markets)
+
+The `trader-*` folders are the 11 skills from Jake Schincariol's
+[day-trader-skill](https://github.com/jakeschincariol/day-trader-skill)
+(MIT, commit `3d0f4ef`), vendored unchanged. Its own README, license and test
+suite are in [`day-trader/`](day-trader/).
+
+| Skill | What It Does |
+|-------|-------------|
+| **trader-scanner** | Scans US stocks for opening-range breakouts, flags, oversold bounces |
+| **trader-news** | Yahoo headlines and SEC 8-K filings per ticker |
+| **trader-entry** | Watches a setup bar by bar and says when it triggers |
+| **trader-exit** | Stop, target and flat-by time before entry |
+| **trader-timemachine** | Replays the rest of the session 10,000 times from recent bars |
+| **trader-budget** | Sizes the position to your account and max loss |
+| **trader-risk** | PASS / BLOCK each order against your limits |
+| **trader-broker** | Shows the order ticket and records your explicit yes; Claude then calls your broker connector (Alpaca paper by default) |
+| **trader-alerts** | Price, stop, target and flat-by-close alerts |
+| **trader-analyst** | Earnings numbers from SEC EDGAR |
+| **trader-pelosi** | US Congress stock-trade disclosures |
+
+Notes:
+
+- **US markets only.** Data comes from Yahoo Finance US tickers, Nasdaq
+  Trader symbol lists, SEC EDGAR and the House Clerk. It does not cover NSE/BSE.
+- Unlike the skills above, these come with standard-library Python tools
+  (Python 3.8+, nothing to pip install). Install the **whole folder**, not just
+  `SKILL.md`. They only make read-only GET requests to those public sites and
+  write to a `trader/` folder in your project.
+- None of the scripts places orders. `trader-broker` asks Claude to call a
+  broker connector only after `trader-risk` passes the order and you type yes
+  for that one order. Keep any order tool on "Needs approval".
+- The SEC tools need `SEC_USER_AGENT` ("Your Name you@example.com"); that
+  string is sent to SEC with each request, as SEC requires.
+- Tests run offline: `cd day-trader && python3 -m unittest discover -s tests`
+  (upstream's `test_repo.py`, which checks upstream's own repo layout, is left out).
+
 ## Data Sources (All Optional)
 
 These skills work without any external data — you provide prices, Claude applies the frameworks. Connecting data sources enables auto-analysis:

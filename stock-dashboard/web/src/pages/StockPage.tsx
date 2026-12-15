@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AlertTriangle, NotebookPen, Radio, ExternalLink } from 'lucide-react'
 import LiveCard from '../components/LiveCard'
+import AccuracyCard from '../components/AccuracyCard'
 import { api, type Any } from '../lib/api'
 import { pct, rs, today } from '../lib/format'
 import PriceChart from '../components/PriceChart'
@@ -88,6 +89,7 @@ export default function StockPage({ budget, watchlist }: { budget: number; watch
 
             <div className="col-span-12 xl:col-span-7"><OddsCard sym={d.ticker} plan={d.plan} /></div>
             <div className="col-span-12 xl:col-span-5"><BacktestCard bt={d.backtest} /></div>
+            <div className="col-span-12"><AccuracyCard sym={d.ticker} /></div>
 
             <div className="col-span-12 lg:col-span-5"><VitalsCard ind={d.indicators} price={d.price} /></div>
             <div className="col-span-12 lg:col-span-7"><NewsCard news={d.news} /></div>

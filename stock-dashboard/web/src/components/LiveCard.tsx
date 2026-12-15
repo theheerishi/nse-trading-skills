@@ -69,9 +69,9 @@ export default function LiveCard({ sym, budget, onClose }: { sym: string; budget
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <Stat label="Stop first" value={`${Math.round(s.p_stop * 100)}%`} valueClass="text-down" />
-                <Stat label="Avg result" value={signedRs(s.ev)} valueClass={tone(s.ev)} tip="Average over 200,000 fresh scenarios from today's price, after charges." />
+                <Stat label="Avg result" value={signedRs(s.ev)} valueClass={tone(s.ev)} tip="Average over 1,000,000 fresh scenarios from the current price, after charges." />
                 <Stat label="Shares" value={d.qty_now} sub={rs(d.qty_now * d.price, 0)} />
-                <Stat label="Paths" value="200k" sub={`re-run every ${EVERY / 1000}s`} />
+                <Stat label="Paths" value="1M" sub={`re-run every ${EVERY / 1000}s`} />
               </div>
             </> : <div className="text-[13px] text-mute">{d.now_note}</div>}
           </div>

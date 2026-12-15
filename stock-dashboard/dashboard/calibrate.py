@@ -151,7 +151,7 @@ def weak_spots(sc):
 def report(candles, horizon=10, step=3, n_paths=10_000):
     rows = walk_forward(candles, horizon=horizon, step=step, n_paths=n_paths)
     scores = [score(rows, m) for m in MODELS]
-    best = min(scores, key=lambda s: (s["brier"], s["calibration_error"]))
+    best = max(scores, key=lambda s: (s["accuracy"], -s["brier"]))
     default = next(s for s in scores if s["model"] == DEFAULT_MODEL)
     recent = [{"date": r["date"], "price": r["price"], "stop": r["stop"], "target": r["target"],
                "said": round(r["pred"][DEFAULT_MODEL]["p_target"] * 100), "outcome": r["outcome"],

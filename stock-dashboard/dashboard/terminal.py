@@ -10,7 +10,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 YAHOO = {"source": "Yahoo Finance", "delay": "~15 min delayed"}
-YAHOO_EOD = {"source": "Yahoo Finance", "delay": "daily, updated after the close"}
+YAHOO_EOD = {"source": "Yahoo Finance", "delay": "~15 min delayed in market hours; % changes vs previous close"}
 YAHOO_FUND = {"source": "Yahoo Finance (company filings)", "delay": "quarterly"}
 
 INDICES = [
@@ -42,15 +42,20 @@ NIFTY50 = {
 
 _POS = set("""beat beats surge surges soar soars jump jumps rally rallies gain gains rise rises record high upgrade upgraded
 outperform buy strong profit profits growth wins win order orders bags approval approves approved expands expansion
-dividend bonus robust boost boosts higher upbeat bullish positive acquires partnership launch launches""".split())
+dividend bonus robust boost boosts higher upbeat bullish positive acquires partnership launch launches
+rose risen soared jumped surged gained rallied climbs climbed advances advanced recovers recovery rebounds rebound""".split())
 _NEG = set("""miss misses fall falls fell drop drops plunge plunges slump slumps crash decline declines loss losses weak
 downgrade downgraded underperform sell cut cuts lower probe penalty fine fined fraud resigns resignation exit exits
-default bearish negative warning concern concerns slowdown slows lawsuit raid tumble tumbles sink sinks""".split())
+default bearish negative warning concern concerns slowdown slows lawsuit raid tumble tumbles sink sinks
+tumbled plunged slumped crashed sank declined dropped selloff slides slid skids tanks tanked""".split())
 
 
 def sentiment(title: str):
     """Keyword sentiment (a rough guide, not a language model): +1 positive, -1 negative, 0 neutral."""
-    words = re.findall(r"[a-z]+", (title or "").lower())
+    text = (title or "").lower()
+    # "X rises despite market crash": the clause after "despite" is context, not the news
+    text = re.split(r"\b(despite|amid|even as)\b", text)[0]
+    words = re.findall(r"[a-z]+", text)
     s = sum(w in _POS for w in words) - sum(w in _NEG for w in words)
     return 1 if s > 0 else -1 if s < 0 else 0
 
@@ -240,7 +245,7 @@ def describe(ysym):
         "employees": info.get("fullTimeEmployees"), "city": info.get("city"), "officers": officers, "stats": stats,
         "targets": {k: _num(targets.get(k)) for k in ("current", "low", "mean", "median", "high")} if targets else None,
         "analysts": info.get("numberOfAnalystOpinions"), "recommendation": info.get("recommendationKey"), "recs": recs,
-        "holders": holders, "institutions": inst, "isin": safe(lambda: t.isin), "meta": YAHOO_FUND,
+        "holders": holders, "institutions": inst, "isin": (lambda i: i if i and i != "-" else None)(safe(lambda: t.isin)), "meta": YAHOO_FUND,
     }
 
 
@@ -255,7 +260,14 @@ def events(ysym):
             if v in (None, [], ""):
                 continue
             vals = v if isinstance(v, list) else [v]
-            out["upcoming"].append({"label": k, "value": ", ".join(str(x) for x in vals)})
+            def fmt(x):
+                f = _num(x)
+                if f is None:
+                    return str(x)
+                if abs(f) >= 1e7:
+                    return f"₹{f / 1e7:,.0f} Cr"
+                return f"{f:,.2f}"
+            out["upcoming"].append({"label": k, "value": ", ".join(fmt(x) for x in vals)})
     except Exception:
         pass
     try:
@@ -288,7 +300,7 @@ def peers(ysym, industry_map, limit=8):
     if not ind:
         return {"industry": None, "rows": [], "meta": YAHOO}
     group = [s for s, i in industry_map.items() if i == ind]
-    group = [sym] + [s for s in group if s != sym][: limit * 2]
+    group = [sym] + [s for s in group if s != sym][:40]
 
     def one(s):
         try:
@@ -296,7 +308,7 @@ def peers(ysym, industry_map, limit=8):
         except Exception:
             info = {}
         g = lambda k: _num(info.get(k))
-        return {"symbol": s, "name": info.get("shortName") or s, "price": g("currentPrice") or g("regularMarketPrice"),
+        return {"symbol": s, "name": info.get("shortName") or s, "yindustry": info.get("industry"), "price": g("currentPrice") or g("regularMarketPrice"),
                 "mcap_cr": (g("marketCap") or 0) / 1e7 or None, "pe": g("trailingPE"), "pb": g("priceToBook"),
                 "roe": (g("returnOnEquity") or 0) * 100 if g("returnOnEquity") is not None else None,
                 "margin": (g("profitMargins") or 0) * 100 if g("profitMargins") is not None else None,
@@ -304,8 +316,14 @@ def peers(ysym, industry_map, limit=8):
                 "div_yield": g("dividendYield"), "y1": (g("52WeekChange") or 0) * 100 if g("52WeekChange") is not None else None}
     with ThreadPoolExecutor(8) as ex:
         rows = list(ex.map(one, group))
-    me, rest = rows[0], sorted(rows[1:], key=lambda r: r["mcap_cr"] or 0, reverse=True)[:limit]
-    return {"industry": ind, "rows": [me] + rest, "meta": YAHOO}
+    me = rows[0]
+    # NSE industries are broad ("Capital Goods"); put Yahoo's narrower industry match first
+    same = [r for r in rows[1:] if me.get("yindustry") and r.get("yindustry") == me["yindustry"]]
+    other = [r for r in rows[1:] if r not in same]
+    rest = sorted(same, key=lambda r: r["mcap_cr"] or 0, reverse=True)
+    rest += sorted(other, key=lambda r: r["mcap_cr"] or 0, reverse=True)[: max(0, limit - len(rest))]
+    label = f"{me['yindustry']} (within NSE's {ind})" if same else ind
+    return {"industry": label, "rows": [me] + rest[: max(limit, len(same))], "meta": YAHOO}
 
 
 def market_news(count=25):

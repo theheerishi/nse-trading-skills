@@ -54,6 +54,42 @@ def fetch_candles(yahoo_symbol: str, period: str = "2y"):
     return rows
 
 
+def fetch_intraday(yahoo_symbol: str):
+    """Today's 1-minute prices from Yahoo (delayed a few minutes for NSE)."""
+    import yfinance as yf
+
+    df = yf.Ticker(yahoo_symbol).history(period="1d", interval="1m", auto_adjust=False, actions=False)
+    if df is None or df.empty:
+        return None
+    pts = []
+    for ts, r in df.iterrows():
+        c = _num(r["Close"])
+        if c:
+            pts.append({"t": ts.strftime("%H:%M"), "price": round(c, 2)})
+    if not pts:
+        return None
+    return {"points": pts, "last": pts[-1]["price"], "time": pts[-1]["t"],
+            "open": round(_num(df["Open"].iloc[0]) or pts[0]["price"], 2),
+            "high": round(float(df["High"].max()), 2), "low": round(float(df["Low"].min()), 2),
+            "date": df.index[-1].strftime("%Y-%m-%d")}
+
+
+def demo_intraday(last_close: float, seed: int):
+    """Synthetic minute prices that move a little on every call (for testing live mode)."""
+    import random
+    import time as _t
+
+    n = 30 + int(_t.time() // 15) % 300
+    rnd = random.Random(seed)
+    p, pts = last_close, []
+    for i in range(n):
+        p *= 1 + rnd.gauss(0, 0.0012)
+        pts.append({"t": f"{9 + (15 + i) // 60:02d}:{(15 + i) % 60:02d}", "price": round(p, 2)})
+    prices = [x["price"] for x in pts]
+    return {"points": pts, "last": prices[-1], "time": pts[-1]["t"], "open": prices[0],
+            "high": max(prices), "low": min(prices), "date": "demo"}
+
+
 FUNDAMENTAL_FIELDS = [
     ("Market cap", "marketCap", "crore"),
     ("P/E (trailing)", "trailingPE", "x"),
@@ -132,10 +168,12 @@ def _yahoo_news(yahoo_symbol: str, count: int = 8):
 def _google_news(query: str, count: int = 10):
     url = "https://news.google.com/rss/search?" + urllib.parse.urlencode(
         {"q": query, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (stock-dashboard)"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            root = ET.fromstring(r.read())
+        import requests  # ships its own CA bundle; urllib fails HTTPS on some macOS Pythons
+
+        r = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0 (stock-dashboard)"})
+        r.raise_for_status()
+        root = ET.fromstring(r.content)
     except Exception:
         return []
     out = []
@@ -158,6 +196,14 @@ def _google_news(query: str, count: int = 10):
 _SUFFIXES = {"ltd", "limited", "inc", "plc"}
 
 
+_SHARED_FIRST_WORDS = {
+    "tata", "adani", "bajaj", "hdfc", "icici", "aditya", "godrej", "jindal", "bharat", "indian", "india",
+    "state", "union", "central", "national", "hindustan", "punjab", "bank", "power", "gujarat", "mahindra",
+    "larsen", "reliance", "birla", "shriram", "muthoot", "oil", "coal", "steel", "life", "general", "new",
+    "great", "jsw", "sun", "max", "home", "first", "the", "united", "global", "asian", "eastern", "southern",
+}
+
+
 def news_keywords(yahoo_symbol: str, company: str):
     """Phrases a headline must contain to count as news about this stock:
     the NSE symbol, the company name without "Ltd", and for long names its
@@ -168,6 +214,10 @@ def news_keywords(yahoo_symbol: str, company: str):
         keys.add(" ".join(words))
     if len(words) >= 3:
         keys.add(" ".join(words[:2]))
+    # A distinctive first word on its own ("kotak"), but not group or generic names
+    # that many companies share ("tata", "bank", "indian").
+    if len(words) >= 2 and len(words[0]) >= 4 and words[0] not in _SHARED_FIRST_WORDS:
+        keys.add(words[0])
     return keys
 
 
